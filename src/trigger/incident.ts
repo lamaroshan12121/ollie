@@ -11,6 +11,8 @@ export type IncidentPayload = {
   evidence: HealthResult[];
 };
 
+type Decision = { decision: "approve" | "dismiss"; userId: string };
+
 export const incidentWorkflow = task({
   id: "incident-workflow",
   maxDuration: 900,
@@ -43,16 +45,37 @@ export const incidentWorkflow = task({
       );
     }
 
-    // State 3: alerted. Slack now; phone push (ntfy) comes on Day 4.
+    // State 3: alerted. If a rollback is recommended, the Slack buttons
+    // will complete this waitpoint token.
+    let approvalTokenId: string | undefined;
     try {
+      if (diagnosis?.rollbackRecommended) {
+        const approval = await wait.createToken({ timeout: "10m" });
+        approvalTokenId = approval.id;
+      }
       const posted = await postIncidentToSlack({
         incidentId: payload.incidentId,
         healthUrl: payload.healthUrl,
         diagnosis,
+        approvalTokenId,
       });
       say("ALERTED", `Posted to Slack (channel ${posted.channel}, ts ${posted.ts})`);
     } catch (err) {
       say("ALERTED", `Slack post failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // State 3b: wait for a human decision (up to 10 minutes).
+    if (approvalTokenId) {
+      say("AWAITING_HUMAN", "Waiting for Approve or Dismiss in Slack");
+      const result = await wait.forToken<Decision>(approvalTokenId);
+      if (result.ok) {
+        say(
+          "DECISION",
+          `${result.output.decision.toUpperCase()} by Slack user ${result.output.userId} (real rollback comes on Day 6)`
+        );
+      } else {
+        say("DECISION", "No decision within 10 minutes (Day 4 adds escalation here)");
+      }
     }
 
     // State 4: watch for recovery, up to 6 checks, 20s apart

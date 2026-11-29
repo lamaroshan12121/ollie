@@ -10,13 +10,14 @@ export async function postIncidentToSlack(input: {
   incidentId: string;
   healthUrl: string;
   diagnosis: Diagnosis | null;
+  approvalTokenId?: string; // waitpoint token the buttons will complete
 }): Promise<{ channel: string; ts: string }> {
   const token = process.env.SLACK_BOT_TOKEN;
   const channel = process.env.SLACK_CHANNEL_ID;
   if (!token) throw new Error("SLACK_BOT_TOKEN is not set in .env");
   if (!channel) throw new Error("SLACK_CHANNEL_ID is not set in .env");
 
-  const { incidentId, healthUrl, diagnosis } = input;
+  const { incidentId, healthUrl, diagnosis, approvalTokenId } = input;
 
   const blocks: unknown[] = [
     {
@@ -60,6 +61,27 @@ export async function postIncidentToSlack(input: {
     blocks.push({
       type: "section",
       text: { type: "mrkdwn", text: "No diagnosis available. Investigate manually." },
+    });
+  }
+
+  if (approvalTokenId) {
+    blocks.push({
+      type: "actions",
+      elements: [
+        {
+          type: "button",
+          text: { type: "plain_text", text: "Approve rollback" },
+          style: "danger",
+          action_id: "ollie_approve",
+          value: approvalTokenId,
+        },
+        {
+          type: "button",
+          text: { type: "plain_text", text: "Dismiss" },
+          action_id: "ollie_dismiss",
+          value: approvalTokenId,
+        },
+      ],
     });
   }
 
