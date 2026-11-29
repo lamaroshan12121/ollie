@@ -2,6 +2,7 @@ import { logger, task, wait } from "@trigger.dev/sdk";
 import { checkHealth, type HealthResult } from "./health-check";
 import { getRecentCommits, getRecentDeployments } from "./investigate";
 import { diagnoseIncident, type Diagnosis } from "./diagnose";
+import { postIncidentToSlack } from "./slack";
 
 export type IncidentPayload = {
   incidentId: string;
@@ -42,11 +43,17 @@ export const incidentWorkflow = task({
       );
     }
 
-    // State 3: alerted (Day 4 replaces this with ntfy + Slack)
-    say(
-      "ALERTED",
-      `FAKE ALERT: ${diagnosis ? diagnosis.summary : "Shop is down, no diagnosis available"}`
-    );
+    // State 3: alerted. Slack now; phone push (ntfy) comes on Day 4.
+    try {
+      const posted = await postIncidentToSlack({
+        incidentId: payload.incidentId,
+        healthUrl: payload.healthUrl,
+        diagnosis,
+      });
+      say("ALERTED", `Posted to Slack (channel ${posted.channel}, ts ${posted.ts})`);
+    } catch (err) {
+      say("ALERTED", `Slack post failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     // State 4: watch for recovery, up to 6 checks, 20s apart
     for (let i = 1; i <= 6; i++) {
