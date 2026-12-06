@@ -11,7 +11,7 @@ function topicFor(device: Device): string {
 
 export async function sendPush(
   device: Device,
-  opts: { title: string; message: string; priority?: 1 | 2 | 3 | 4 | 5; tags?: string[] }
+  opts: { title: string; message: string; priority?: 1 | 2 | 3 | 4 | 5; tags?: string[]; click?: string }
 ): Promise<void> {
   // JSON publishing keeps non-ASCII text safe (headers would not).
   const res = await fetch("https://ntfy.sh/", {
@@ -23,6 +23,7 @@ export async function sendPush(
       message: opts.message.slice(0, 500),
       priority: opts.priority ?? 4,
       tags: opts.tags ?? ["rotating_light"],
+      ...(opts.click ? { click: opts.click } : {}),
     }),
     signal: AbortSignal.timeout(8000),
   });
