@@ -9,9 +9,9 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
-    "@trigger.dev/sdk": "4.8.10"
+    "@trigger.dev/sdk": "4.9.3"
   },
   "devDependencies": {
-    "@trigger.dev/build": "4.8.10"
+    "@trigger.dev/build": "4.9.3"
   }
 }

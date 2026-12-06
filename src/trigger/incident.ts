@@ -3,6 +3,10 @@ import { checkHealth, type HealthResult } from "./health-check";
 import { getRecentCommits, getRecentDeployments } from "./investigate";
 import { diagnoseIncident, type Diagnosis } from "./diagnose";
 import { postIncidentToSlack } from "./slack";
+import { sendPush } from "./ntfy";
+
+// How long a human has to respond before Ollie escalates to the laptop.
+const ESCALATE_AFTER = "3m";
 
 export type IncidentPayload = {
   incidentId: string;
@@ -50,7 +54,7 @@ export const incidentWorkflow = task({
     let approvalTokenId: string | undefined;
     try {
       if (diagnosis?.rollbackRecommended) {
-        const approval = await wait.createToken({ timeout: "10m" });
+        const approval = await wait.createToken({ timeout: ESCALATE_AFTER });
         approvalTokenId = approval.id;
       }
       const posted = await postIncidentToSlack({
@@ -64,17 +68,53 @@ export const incidentWorkflow = task({
       say("ALERTED", `Slack post failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    // State 3b: wait for a human decision (up to 10 minutes).
+    // State 3a: phone push right away (never blocks the workflow).
+    let escalated = false;
+    const pushText = diagnosis
+      ? `${diagnosis.summary} Likely cause: ${diagnosis.likelyCause}`
+      : "Health checks failed 3 times. No diagnosis available.";
+    try {
+      await sendPush("phone", {
+        title: "Ollie: shop is DOWN",
+        message: `${pushText}${approvalTokenId ? " Approve or dismiss the rollback in Slack." : ""}`,
+        priority: 5,
+      });
+      say("PUSHED", "Phone notified");
+    } catch (err) {
+      say("PUSHED", `Phone push failed, escalating to laptop now: ${err instanceof Error ? err.message : String(err)}`);
+      await escalateToLaptop("Phone push failed");
+    }
+
+    async function escalateToLaptop(reason: string) {
+      if (escalated) return;
+      escalated = true;
+      try {
+        await sendPush("laptop", {
+          title: "Ollie ESCALATION: shop still needs a human",
+          message: `${reason}. ${pushText}`,
+          priority: 5,
+          tags: ["sos"],
+        });
+        say("ESCALATED", `Laptop notified (${reason})`);
+      } catch (err) {
+        say("ESCALATED", `Laptop push failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // State 3b: wait for a human decision (up to ESCALATE_AFTER).
     if (approvalTokenId) {
       say("AWAITING_HUMAN", "Waiting for Approve or Dismiss in Slack");
       const result = await wait.forToken<Decision>(approvalTokenId);
-      if (result.ok) {
+      const decision = result.ok ? result.output?.decision : undefined;
+      if (decision === "approve" || decision === "dismiss") {
         say(
           "DECISION",
-          `${result.output.decision.toUpperCase()} by Slack user ${result.output.userId} (real rollback comes on Day 6)`
+          `${decision.toUpperCase()} by Slack user ${result.ok ? result.output.userId : "?"} (real rollback comes on Day 6)`
         );
       } else {
-        say("DECISION", "No decision within 10 minutes (Day 4 adds escalation here)");
+        // Timed out, or the token was completed with unexpected data.
+        say("DECISION", `No valid decision (${result.ok ? "unexpected data" : "timed out"})`);
+        await escalateToLaptop("No response to the phone alert");
       }
     }
 
@@ -89,7 +129,8 @@ export const incidentWorkflow = task({
       }
     }
 
-    say("ESCALATING", "Still down after 2 minutes (Day 4 adds escalation to the second device)");
+    say("ESCALATING", "Still down after 2 minutes");
+    await escalateToLaptop("Still down after 2 minutes of watching");
     return { incidentId: payload.incidentId, finalState: "escalating", diagnosis };
   },
 });
