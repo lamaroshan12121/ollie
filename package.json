@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "eval": "npx tsx --env-file=.env scripts/eval.ts"
   },
   "keywords": [],
   "type": "commonjs",
